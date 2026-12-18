@@ -43,13 +43,30 @@
   .verdict { font-size:18px; font-weight:700; margin:6px 0; }
   .detail { color:var(--mute); font-size:13px; margin-bottom:14px; }
   .hidden-el { display:none; }
+  .head { display:flex; align-items:center; justify-content:space-between; }
+  #helpBtn { width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:16px; font-weight:700; cursor:pointer; }
+  #helpBtn:hover, #helpBtn:focus-visible { border-color:#fff; outline:none; }
+  #help { position:fixed; inset:0; background:rgba(0,0,0,.65); display:flex; align-items:center; justify-content:center; padding:16px; z-index:10; }
+  #help[hidden] { display:none; }
+  #help .card { max-width:420px; width:100%; margin:0; max-height:90vh; overflow:auto; }
+  #help h2 { margin:0 0 10px; font-size:20px; }
+  #help ol { padding-left:20px; margin:0 0 14px; line-height:1.5; font-size:15px; }
+  #help li { margin-bottom:6px; }
+  #help .tip { color:var(--mute); font-size:13px; margin:0 0 14px; }
+  .opts { display:flex; gap:10px; align-items:center; margin:0 0 14px; flex-wrap:wrap; }
+  .opts label { display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:6px 12px; }
+  .opts label.off { opacity:.5; cursor:not-allowed; }
+  .opts input { accent-color:var(--accent); }
+  #soundBtn { width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:15px; cursor:pointer; }
   .stats { display:flex; justify-content:space-between; font-size:13px; color:var(--mute); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Color Match</h1>
+  <div class="head"><h1>Color Match</h1><span><button id="soundBtn" aria-label="Toggle sound" title="Sound on/off">🔊</button> <button id="helpBtn" aria-label="How to play" title="How to play">?</button></span></div>
   <p class="sub">One new color every day. Pick a base from the palette to start the 30-second timer, then fine-tune with the sliders.</p>
+
+  <div class="opts"><label id="hardLabel" title="The target hides 3 seconds after the timer starts"><input type="checkbox" id="hard"> Hard mode: target hides after 3s</label></div>
 
   <p id="streakTop" class="sub" style="color:#ffc94d;margin-top:-8px"></p>
 
@@ -91,10 +108,40 @@
   </div>
 </main>
 
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+  <div class="card">
+    <h2 id="helpTitle">How to play</h2>
+    <ol>
+      <li>Look at the <b>Target</b> color. A new one appears every day, the same for everyone.</li>
+      <li>Tap a color in the palette to pick a starting point. This <b>starts the 30-second timer</b>.</li>
+      <li>Fine-tune with the <b>R, G, B sliders</b> until <b>Yours</b> looks like the target.</li>
+      <li><b>Hard mode</b> hides the target 3 seconds after the timer starts, so you match from memory. Choose it before you start.</li>
+      <li>Press <b>Submit</b>, or let the timer run out. It submits automatically.</li>
+    </ol>
+    <p class="tip">Scoring: 0 to 100 based on how close your color looks to the target. 97+ is a perfect match. Play every day to build a 🔥 streak, then share your result without spoilers.</p>
+    <button class="main" id="helpClose">Got it</button>
+  </div>
+</div>
+
 <script>
 const TIME = 30, TOTAL = 1;
 const $ = id => document.getElementById(id);
 const PALETTE = ['#ff3b30','#ff9500','#ffcc00','#34c759','#00c7be','#0a84ff','#5e5ce6','#bf5af2','#ff2d92','#8e5a3c','#ffffff','#8e8e93','#000000'];
+let hard = false, muted = false, lastBeep = -1;
+try { muted = localStorage.getItem('colormatch-muted') === '1'; } catch(e){}
+let actx;
+function tone(freq, dur, delay=0, type='sine', vol=.15){
+  if(muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if(actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + delay;
+    o.type = type; o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.start(t); o.stop(t + dur);
+  } catch(e){}
+}
+function buzz(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
 let target, endAt, raf, running = false, scores = [], round = 1;
 
 // Daily game: same 3 colors for everyone on a given (local) date.
@@ -124,7 +171,7 @@ function seeded(seedStr){
 const rand = seeded('colormatch-' + today);
 const TARGETS = Array.from({length:TOTAL}, () => [0,0,0].map(() => Math.floor(rand()*256)));
 function loadSave(){ try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.date === today ? s : null; } catch(e){ return null; } }
-function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores})); } catch(e){} }
+function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores, hard})); } catch(e){} }
 
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2,'0')).join('');
 const parse = h => [1,3,5].map(i => parseInt(h.substr(i,2),16));
@@ -163,6 +210,8 @@ function newRound(){
   $('time').textContent = TIME.toFixed(1);
   $('fill').style.width = '100%';
   $('bar').classList.remove('low');
+  lastBeep = -1;
+  setHard(hard, true);
   setLocked(true);
 }
 function setLocked(locked){
@@ -170,8 +219,11 @@ function setLocked(locked){
   $('hint').textContent = locked ? 'Pick a base color to start the 30-second timer.' : '';
 }
 function startTimer(){
-  endAt = performance.now() + TIME*1000;
+  startedAt = performance.now();
+  endAt = startedAt + TIME*1000;
   running = true;
+  setHard(hard, false);
+  tone(660, .12); buzz(10);
   setLocked(false);
   tick();
 }
@@ -181,6 +233,9 @@ function tick(){
   $('time').textContent = (left/1000).toFixed(1);
   $('fill').style.width = (left/(TIME*1000)*100) + '%';
   $('bar').classList.toggle('low', left < 8000);
+  if(hard && performance.now() - startedAt >= 3000) $('target').classList.add('hidden');
+  const sec = Math.ceil(left/1000);
+  if(sec <= 5 && sec !== lastBeep && left > 0){ lastBeep = sec; tone(sec === 1 ? 880 : 440, .08, 0, 'square', .06); buzz(15); }
   if(left <= 0){ finish(true); return; }
   raf = requestAnimationFrame(tick);
 }
@@ -203,6 +258,11 @@ function finish(timedOut){
     `Target ${hex(target)} · Yours ${hex(mine)} · Difference ${de.toFixed(1)}`;
   scores.push(score);
   writeSave();
+  setHard(hard, false);
+  $('target').classList.remove('hidden');
+  if(score >= 97){ [523,659,784,1047].forEach((f,i) => tone(f, .25, i*.1)); buzz([40,40,40,40,120]); }
+  else if(score >= 62){ tone(523, .15); tone(659, .25, .12); buzz(40); }
+  else { tone(220, .35, 0, 'triangle'); buzz(80); }
   $('play').classList.add('hidden-el');
   $('end').classList.remove('hidden-el');
   $('time').textContent = Math.max(0,(endAt - performance.now())/1000).toFixed(1);
@@ -240,12 +300,24 @@ function showDone(){
   // Spoiler-free shareable text: score, stars and a 10-block bar (no color values).
   const filled = Math.round(scores[0] / 10);
   const bar = '🟪'.repeat(filled) + '⬛'.repeat(10 - filled);
-  shareText = `Color Match ${today}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
+  shareText = `Color Match ${today}${hard ? ' 🔒 Hard' : ''}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
   $('sharetext').textContent = shareText;
   $('sharetext').classList.remove('hidden-el');
   $('share').classList.remove('hidden-el');
 }
-let shareText = '';
+let shareText = '', startedAt = 0;
+function setHard(v, enabled){
+  hard = v; $('hard').checked = v; $('hard').disabled = !enabled;
+  $('hardLabel').classList.toggle('off', !enabled);
+}
+$('hard').onchange = () => { hard = $('hard').checked; };
+function setSound(){ $('soundBtn').textContent = muted ? '🔇' : '🔊'; }
+$('soundBtn').onclick = () => {
+  muted = !muted; setSound();
+  try { localStorage.setItem('colormatch-muted', muted ? '1' : '0'); } catch(e){}
+  tone(520, .1);
+};
+setSound();
 $('share').onclick = async () => {
   try {
     await navigator.clipboard.writeText(shareText);
@@ -274,11 +346,22 @@ PALETTE.forEach(h => {
 $('submit').onclick = () => finish(false);
 $('next').onclick = () => { round++; newRound(); };
 
+// How to play: auto-opens on the first visit, reopen with the ? button.
+const SEEN_KEY = 'colormatch-seen-help';
+function openHelp(){ $('help').hidden = false; $('helpClose').focus(); }
+function closeHelp(){ $('help').hidden = true; try { localStorage.setItem(SEEN_KEY,'1'); } catch(e){} $('helpBtn').focus(); }
+$('helpBtn').onclick = openHelp;
+$('helpClose').onclick = closeHelp;
+$('help').addEventListener('click', e => { if(e.target === $('help')) closeHelp(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('help').hidden) closeHelp(); });
+let seen = false; try { seen = !!localStorage.getItem(SEEN_KEY); } catch(e){}
+if(!seen) openHelp();
+
 const ls = liveStreak();
 if(ls > 0) $('streakTop').textContent = `🔥 ${ls}-day streak` + (loadStreak().last === today ? '' : ' — play today to keep it going');
 const saved = loadSave();
 if(saved && saved.scores.length >= TOTAL){
-  scores = saved.scores;
+  scores = saved.scores; hard = !!saved.hard; setHard(hard, false);
   showDone();
 } else {
   // Resuming mid-day: rounds already finished stay finished.
