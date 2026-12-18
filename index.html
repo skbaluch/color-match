@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Color Match</title>
-<meta name="claude:search" content="A color-matching game. A target color is shown and the player has 30 seconds to recreate it by mixing red, green and blue sliders or starting from a palette. The submission is rated from 0 to 100 with stars and a label. Similar to a color guessing or color memory game.">
+<meta name="claude:search" content="A color-matching game. A target color is shown and the player has 30 seconds (or 15 in quick mode) to recreate it by mixing red, green and blue sliders or starting from a palette. The submission is rated from 0 to 100 with stars and a label. Similar to a color guessing or color memory game.">
 <style>
   :root { --bg:#14141a; --card:#1e1e27; --ink:#f2f2f7; --mute:#9a9aab; --line:#34343f; --accent:#7c5cff; }
   * { box-sizing:border-box; }
@@ -64,9 +64,10 @@
 <body>
 <main>
   <div class="head"><h1>Color Match</h1><span><button id="soundBtn" aria-label="Toggle sound" title="Sound on/off">🔊</button> <button id="helpBtn" aria-label="How to play" title="How to play">?</button></span></div>
-  <p class="sub">One new color every day. Pick a base from the palette to start the 30-second timer, then fine-tune with the sliders.</p>
+  <p class="sub">One new color every day. Pick a base from the palette to start the <span class="secs">30</span>-second timer, then fine-tune with the sliders.</p>
 
-  <div class="opts"><label id="hardLabel" title="The target hides 3 seconds after the timer starts"><input type="checkbox" id="hard"> Hard mode: target hides after 3s</label></div>
+  <div class="opts"><label id="hardLabel" title="The target hides 3 seconds after the timer starts"><input type="checkbox" id="hard"> Hard mode: target hides after 3s</label>
+    <label id="quickLabel" title="Only 15 seconds on the clock"><input type="checkbox" id="quick"> Quick: 15s</label></div>
 
   <p id="streakTop" class="sub" style="color:#ffc94d;margin-top:-8px"></p>
 
@@ -113,7 +114,7 @@
     <h2 id="helpTitle">How to play</h2>
     <ol>
       <li>Look at the <b>Target</b> color. A new one appears every day, the same for everyone.</li>
-      <li>Tap a color in the palette to pick a starting point. This <b>starts the 30-second timer</b>.</li>
+      <li>Tap a color in the palette to pick a starting point. This <b>starts the <span class="secs">30</span>-second timer</b>.</li>
       <li>Fine-tune with the <b>R, G, B sliders</b> until <b>Yours</b> looks like the target.</li>
       <li><b>Hard mode</b> hides the target 3 seconds after the timer starts, so you match from memory. Choose it before you start.</li>
       <li>Press <b>Submit</b>, or let the timer run out. It submits automatically.</li>
@@ -124,10 +125,10 @@
 </div>
 
 <script>
-const TIME = 30, TOTAL = 1;
+let TIME = 30; const TOTAL = 1;
 const $ = id => document.getElementById(id);
 const PALETTE = ['#ff3b30','#ff9500','#ffcc00','#34c759','#00c7be','#0a84ff','#5e5ce6','#bf5af2','#ff2d92','#8e5a3c','#ffffff','#8e8e93','#000000'];
-let hard = false, muted = false, lastBeep = -1;
+let hard = false, quick = false, muted = false, lastBeep = -1;
 try { muted = localStorage.getItem('colormatch-muted') === '1'; } catch(e){}
 let actx;
 function tone(freq, dur, delay=0, type='sine', vol=.15){
@@ -171,7 +172,7 @@ function seeded(seedStr){
 const rand = seeded('colormatch-' + today);
 const TARGETS = Array.from({length:TOTAL}, () => [0,0,0].map(() => Math.floor(rand()*256)));
 function loadSave(){ try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.date === today ? s : null; } catch(e){ return null; } }
-function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores, hard})); } catch(e){} }
+function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores, hard, quick})); } catch(e){} }
 
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2,'0')).join('');
 const parse = h => [1,3,5].map(i => parseInt(h.substr(i,2),16));
@@ -212,11 +213,12 @@ function newRound(){
   $('bar').classList.remove('low');
   lastBeep = -1;
   setHard(hard, true);
+  applyTime();
   setLocked(true);
 }
 function setLocked(locked){
   ['r','g','b','submit'].forEach(id => $(id).disabled = locked);
-  $('hint').textContent = locked ? 'Pick a base color to start the 30-second timer.' : '';
+  $('hint').textContent = locked ? `Pick a base color to start the ${TIME}-second timer.` : '';
 }
 function startTimer(){
   startedAt = performance.now();
@@ -260,6 +262,7 @@ function finish(timedOut){
   writeSave();
   setHard(hard, false);
   $('target').classList.remove('hidden');
+  if(score > 70) confetti();
   if(score >= 97){ [523,659,784,1047].forEach((f,i) => tone(f, .25, i*.1)); buzz([40,40,40,40,120]); }
   else if(score >= 62){ tone(523, .15); tone(659, .25, .12); buzz(40); }
   else { tone(220, .35, 0, 'triangle'); buzz(80); }
@@ -300,7 +303,7 @@ function showDone(){
   // Spoiler-free shareable text: score, stars and a 10-block bar (no color values).
   const filled = Math.round(scores[0] / 10);
   const bar = '🟪'.repeat(filled) + '⬛'.repeat(10 - filled);
-  shareText = `Color Match ${today}${hard ? ' 🔒 Hard' : ''}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
+  shareText = `Color Match ${today}${hard ? ' 🔒 Hard' : ''}${quick ? ' ⚡ 15s' : ''}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
   $('sharetext').textContent = shareText;
   $('sharetext').classList.remove('hidden-el');
   $('share').classList.remove('hidden-el');
@@ -309,8 +312,36 @@ let shareText = '', startedAt = 0;
 function setHard(v, enabled){
   hard = v; $('hard').checked = v; $('hard').disabled = !enabled;
   $('hardLabel').classList.toggle('off', !enabled);
+  $('quick').checked = quick; $('quick').disabled = !enabled;
+  $('quickLabel').classList.toggle('off', !enabled);
 }
 $('hard').onchange = () => { hard = $('hard').checked; };
+function applyTime(){
+  TIME = quick ? 15 : 30;
+  document.querySelectorAll('.secs').forEach(e => e.textContent = TIME);
+  if(!running) { $('time').textContent = TIME.toFixed(1); if($('hint').textContent) setLocked(true); }
+}
+$('quick').onchange = () => { quick = $('quick').checked; applyTime(); };
+
+// Confetti for scores above 70.
+function confetti(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas');
+  c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20';
+  c.width = innerWidth; c.height = innerHeight;
+  document.body.appendChild(c);
+  const x = c.getContext('2d'), cols = ['#ff3b30','#ff9500','#ffcc00','#34c759','#0a84ff','#bf5af2','#ff2d92'];
+  const ps = Array.from({length:140}, () => ({x:c.width/2, y:c.height*.35, vx:(Math.random()-.5)*14, vy:-Math.random()*13-3,
+    s:5+Math.random()*6, r:Math.random()*6, vr:(Math.random()-.5)*.4, col:cols[Math.floor(Math.random()*cols.length)]}));
+  const t0 = performance.now();
+  (function frame(t){
+    const age = t - t0;
+    x.clearRect(0,0,c.width,c.height);
+    ps.forEach(p => { p.vy += .35; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      x.save(); x.globalAlpha = Math.max(0, 1 - age/2600); x.translate(p.x,p.y); x.rotate(p.r); x.fillStyle = p.col; x.fillRect(-p.s/2,-p.s/2,p.s,p.s*.6); x.restore(); });
+    if(age < 2600) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+}
 function setSound(){ $('soundBtn').textContent = muted ? '🔇' : '🔊'; }
 $('soundBtn').onclick = () => {
   muted = !muted; setSound();
@@ -361,7 +392,7 @@ const ls = liveStreak();
 if(ls > 0) $('streakTop').textContent = `🔥 ${ls}-day streak` + (loadStreak().last === today ? '' : ' — play today to keep it going');
 const saved = loadSave();
 if(saved && saved.scores.length >= TOTAL){
-  scores = saved.scores; hard = !!saved.hard; setHard(hard, false);
+  scores = saved.scores; hard = !!saved.hard; quick = !!saved.quick; applyTime(); setHard(hard, false);
   showDone();
 } else {
   // Resuming mid-day: rounds already finished stay finished.
