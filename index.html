@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Color Match</title>
-<meta name="claude:search" content="A color-matching game. A target color is shown and the player has 30 seconds (or 15 in quick mode) to recreate it by mixing red, green and blue sliders or starting from a palette. The submission is rated from 0 to 100 with stars and a label. Similar to a color guessing or color memory game.">
+<meta name="claude:search" content="A color-matching game. A target color is shown and the player has 15 seconds to recreate it by mixing red, green and blue sliders or starting from a palette. The submission is rated from 0 to 100 with stars and a label. Similar to a color guessing or color memory game.">
 <style>
   :root { --bg:#14141a; --card:#1e1e27; --ink:#f2f2f7; --mute:#9a9aab; --line:#34343f; --accent:#7c5cff; }
   * { box-sizing:border-box; }
@@ -64,15 +64,14 @@
 <body>
 <main>
   <div class="head"><h1>Color Match</h1><span><button id="soundBtn" aria-label="Toggle sound" title="Sound on/off">🔊</button> <button id="helpBtn" aria-label="How to play" title="How to play">?</button></span></div>
-  <p class="sub">One new color every day. Pick a base from the palette to start the <span class="secs">30</span>-second timer, then fine-tune with the sliders.</p>
+  <p class="sub">One new color every day. Pick a base from the palette to start the 15-second timer, then fine-tune with the sliders.</p>
 
-  <div class="opts"><label id="hardLabel" title="The target hides 3 seconds after the timer starts"><input type="checkbox" id="hard"> Hard mode: target hides after 3s</label>
-    <label id="quickLabel" title="Only 15 seconds on the clock"><input type="checkbox" id="quick"> Quick: 15s</label></div>
+  <div class="opts"><label id="hardLabel" title="The target hides 3 seconds after the timer starts"><input type="checkbox" id="hard"> Hard mode: target hides after 3s</label></div>
 
   <p id="streakTop" class="sub" style="color:#ffc94d;margin-top:-8px"></p>
 
   <div class="card">
-    <div class="topline"><span>Today's color<b id="round" hidden>1</b></span><span>Time <b id="time">30.0</b>s</span></div>
+    <div class="topline"><span>Today's color<b id="round" hidden>1</b></span><span>Time <b id="time">15.0</b>s</span></div>
     <div class="bar" id="bar"><div id="fill"></div></div>
   </div>
 
@@ -114,7 +113,7 @@
     <h2 id="helpTitle">How to play</h2>
     <ol>
       <li>Look at the <b>Target</b> color. A new one appears every day, the same for everyone.</li>
-      <li>Tap a color in the palette to pick a starting point. This <b>starts the <span class="secs">30</span>-second timer</b>.</li>
+      <li>Tap a color in the palette to pick a starting point. This <b>starts the 15-second timer</b>.</li>
       <li>Fine-tune with the <b>R, G, B sliders</b> until <b>Yours</b> looks like the target.</li>
       <li><b>Hard mode</b> hides the target 3 seconds after the timer starts, so you match from memory. Choose it before you start.</li>
       <li>Press <b>Submit</b>, or let the timer run out. It submits automatically.</li>
@@ -125,10 +124,10 @@
 </div>
 
 <script>
-let TIME = 30; const TOTAL = 1;
+const TIME = 15, TOTAL = 1;
 const $ = id => document.getElementById(id);
 const PALETTE = ['#ff3b30','#ff9500','#ffcc00','#34c759','#00c7be','#0a84ff','#5e5ce6','#bf5af2','#ff2d92','#8e5a3c','#ffffff','#8e8e93','#000000'];
-let hard = false, quick = false, muted = false, lastBeep = -1;
+let hard = false, muted = false, lastBeep = -1;
 try { muted = localStorage.getItem('colormatch-muted') === '1'; } catch(e){}
 let actx;
 function tone(freq, dur, delay=0, type='sine', vol=.15){
@@ -172,7 +171,7 @@ function seeded(seedStr){
 const rand = seeded('colormatch-' + today);
 const TARGETS = Array.from({length:TOTAL}, () => [0,0,0].map(() => Math.floor(rand()*256)));
 function loadSave(){ try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.date === today ? s : null; } catch(e){ return null; } }
-function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores, hard, quick})); } catch(e){} }
+function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({date:today, scores, hard})); } catch(e){} }
 
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2,'0')).join('');
 const parse = h => [1,3,5].map(i => parseInt(h.substr(i,2),16));
@@ -213,12 +212,11 @@ function newRound(){
   $('bar').classList.remove('low');
   lastBeep = -1;
   setHard(hard, true);
-  applyTime();
   setLocked(true);
 }
 function setLocked(locked){
   ['r','g','b','submit'].forEach(id => $(id).disabled = locked);
-  $('hint').textContent = locked ? `Pick a base color to start the ${TIME}-second timer.` : '';
+  $('hint').textContent = locked ? 'Pick a base color to start the 15-second timer.' : '';
 }
 function startTimer(){
   startedAt = performance.now();
@@ -234,7 +232,7 @@ function tick(){
   const left = Math.max(0, endAt - performance.now());
   $('time').textContent = (left/1000).toFixed(1);
   $('fill').style.width = (left/(TIME*1000)*100) + '%';
-  $('bar').classList.toggle('low', left < 8000);
+  $('bar').classList.toggle('low', left < 5000);
   if(hard && performance.now() - startedAt >= 3000) $('target').classList.add('hidden');
   const sec = Math.ceil(left/1000);
   if(sec <= 5 && sec !== lastBeep && left > 0){ lastBeep = sec; tone(sec === 1 ? 880 : 440, .08, 0, 'square', .06); buzz(15); }
@@ -303,7 +301,7 @@ function showDone(){
   // Spoiler-free shareable text: score, stars and a 10-block bar (no color values).
   const filled = Math.round(scores[0] / 10);
   const bar = '🟪'.repeat(filled) + '⬛'.repeat(10 - filled);
-  shareText = `Color Match ${today}${hard ? ' 🔒 Hard' : ''}${quick ? ' ⚡ 15s' : ''}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
+  shareText = `Color Match ${today}${hard ? ' 🔒 Hard' : ''}\n${'★'.repeat(stars)}${'☆'.repeat(5-stars)} ${scores[0]}/100\n${bar}\n🔥 ${st.streak}-day streak`;
   $('sharetext').textContent = shareText;
   $('sharetext').classList.remove('hidden-el');
   $('share').classList.remove('hidden-el');
@@ -312,17 +310,8 @@ let shareText = '', startedAt = 0;
 function setHard(v, enabled){
   hard = v; $('hard').checked = v; $('hard').disabled = !enabled;
   $('hardLabel').classList.toggle('off', !enabled);
-  $('quick').checked = quick; $('quick').disabled = !enabled;
-  $('quickLabel').classList.toggle('off', !enabled);
 }
 $('hard').onchange = () => { hard = $('hard').checked; };
-function applyTime(){
-  TIME = quick ? 15 : 30;
-  document.querySelectorAll('.secs').forEach(e => e.textContent = TIME);
-  if(!running) { $('time').textContent = TIME.toFixed(1); if($('hint').textContent) setLocked(true); }
-}
-$('quick').onchange = () => { quick = $('quick').checked; applyTime(); };
-
 // Confetti for scores above 70.
 function confetti(){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -392,7 +381,7 @@ const ls = liveStreak();
 if(ls > 0) $('streakTop').textContent = `🔥 ${ls}-day streak` + (loadStreak().last === today ? '' : ' — play today to keep it going');
 const saved = loadSave();
 if(saved && saved.scores.length >= TOTAL){
-  scores = saved.scores; hard = !!saved.hard; quick = !!saved.quick; applyTime(); setHard(hard, false);
+  scores = saved.scores; hard = !!saved.hard; setHard(hard, false);
   showDone();
 } else {
   // Resuming mid-day: rounds already finished stay finished.
